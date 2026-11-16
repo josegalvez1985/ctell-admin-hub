@@ -222,6 +222,9 @@ function DialogoVehiculos({
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="break-words">{vehiculo.nombre}</span>
                   <span className="text-xs text-muted-foreground">
+                    {vehiculo.nroChasis && (
+                      <span className="font-mono">Chasis {vehiculo.nroChasis} · </span>
+                    )}
                     {vehiculo.cantidadPartes} repuesto{vehiculo.cantidadPartes === 1 ? "" : "s"}
                   </span>
                 </span>

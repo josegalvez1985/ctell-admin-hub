@@ -190,6 +190,11 @@ export type Vehiculo = {
   idEmpresa: number;
   /** Como se escribió: el backend no lo pasa a mayúsculas. */
   nombre: string;
+  /**
+   * El código corto del modelo ("NZZ"), no el VIN. Opcional: `null` si no se
+   * cargó. El backend lo guarda en mayúsculas. No es único.
+   */
+  nroChasis: string | null;
   cantidadPartes: number;
 };
 
@@ -3357,7 +3362,8 @@ export const api = {
      * el sentido repuesto → vehículos. El otro, vehículo → repuestos, es
      * `vehiculoPartes.listar({ idVehiculo })`.
      *
-     * `busqueda` es texto parcial sobre el nombre **y los códigos**.
+     * `busqueda` es texto parcial sobre el nombre, el nro. de chasis **y los
+     * códigos**.
      *
      * Paginado en el servidor, 20 por página y **50 como techo**: el JSON viaja
      * por un bind de ORDS con límite de 4000 bytes.
@@ -3378,19 +3384,27 @@ export const api = {
     },
 
     /**
-     * `partes` va **siempre**, aunque sea `[]`: una clave omitida deja el bind
-     * de ORDS sin definir. Un nombre repetido en la empresa da 409; una línea
-     * inválida o un código repetido, 400 nombrando la línea — y no se crea nada.
-     * Devuelve cuántas `partes` entraron.
+     * `partes` y `nroChasis` van **siempre**, aunque sean `[]` y `""`: una
+     * clave omitida deja el bind de ORDS sin definir. Un nombre repetido en la
+     * empresa da 409; una línea inválida o un código repetido, 400 nombrando la
+     * línea — y no se crea nada. Devuelve cuántas `partes` entraron.
      */
-    crear: (datos: { idEmpresa: number; nombre: string; partes: ParteNueva[] }) =>
+    crear: (datos: {
+      idEmpresa: number;
+      nombre: string;
+      nroChasis: string;
+      partes: ParteNueva[];
+    }) =>
       request<{ id: number; ok: boolean; partes: number }>("/vehiculos/crear", {
         method: "POST",
         body: JSON.stringify(datos),
       }),
 
-    /** Sólo el nombre. `idEmpresa` acota a cuál fila se aplica. */
-    actualizar: (id: number, datos: { idEmpresa: number; nombre: string }) =>
+    /**
+     * Nombre y nro. de chasis. `idEmpresa` acota a cuál fila se aplica.
+     * **Un `nroChasis` vacío BORRA**: mandar siempre el valor del formulario.
+     */
+    actualizar: (id: number, datos: { idEmpresa: number; nombre: string; nroChasis: string }) =>
       request<{ ok: boolean }>(`/vehiculos/actualizar/${id}`, {
         method: "PUT",
         body: JSON.stringify(datos),

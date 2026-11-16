@@ -285,8 +285,9 @@ asignan a los artículos y los que ofrece el filtro por estante al contar.
 
 `/vehiculos` — cada vehículo con los repuestos que lleva.
 
-**Cómo se usa.** **Nuevo vehículo** pide el nombre y, si se quiere, sus
-repuestos: **Agregar línea** suma una fila con el código y la descripción. Las
+**Cómo se usa.** **Nuevo vehículo** pide el nombre, el **nro. de chasis**
+(opcional: el código corto del modelo, como `NZZ`, que se guarda en mayúsculas) y,
+si se quiere, sus repuestos: **Agregar línea** suma una fila con el código y la descripción. Las
 líneas sin código no se cargan. También se puede crear sólo el nombre y cargar
 los repuestos después.
 
@@ -296,7 +297,7 @@ que lleva ese vehículo tenemos.
 
 **Los dos filtros.**
 
-- **El buscador** mira el nombre y también los códigos de sus repuestos, a medias:
+- **El buscador** mira el nombre, el chasis y también los códigos de sus repuestos, a medias:
   escribir `W-71` trae los vehículos con el W-712, el W-713…
 - **"Lleva el repuesto"** deja sólo los vehículos que llevan **ese código
   exacto**. Es lo que contesta "este repuesto, ¿a qué vehículos va?".
@@ -305,7 +306,8 @@ Desde los repuestos de un vehículo, el **auto** de cada fila hace el camino
 inverso: cierra la ventana y deja la lista filtrada por ese código, con todos los
 vehículos que lo llevan.
 
-> **Editar un vehículo cambia sólo el nombre.** Los repuestos se agregan, se
+> **Editar un vehículo cambia el nombre y el chasis** (dejar el chasis vacío lo
+> borra). Los repuestos se agregan, se
 > corrigen y se borran de a uno desde el botón de repuestos.
 
 > **No puede haber dos vehículos con el mismo nombre** en la empresa, sin

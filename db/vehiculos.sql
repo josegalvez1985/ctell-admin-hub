@@ -9,7 +9,7 @@
 --                         (?idEmpresa= OBLIGATORIO, &codigo= &busqueda= &pagina=
 --                          &tamanio=)
 --   2. INSERTAR    POST   /vehiculos/crear          (con sus repuestos, opcional)
---   3. ACTUALIZAR  PUT    /vehiculos/actualizar/:id (solo el nombre)
+--   3. ACTUALIZAR  PUT    /vehiculos/actualizar/:id (nombre y nro. de chasis)
 --   4. ELIMINAR    DELETE /vehiculos/eliminar/:id/:idEmpresa (se lleva los repuestos)
 --
 -- Se ejecuta una sola vez en la hoja de trabajo SQL de APEX. REQUIERE, en este
@@ -20,7 +20,7 @@
 -- Base de los endpoints: https://oracleapex.com/ords/ctell/vehiculos/
 --
 -- Tablas (no las crea ni las altera; el DDL se administra aparte):
---   VEHICULOS        ID, ID_EMPRESA, NOMBRE
+--   VEHICULOS        ID, ID_EMPRESA, NOMBRE, NRO_CHASIS
 --   VEHICULO_PARTES  ID, ID_EMPRESA, VEHICULO_ID, CODIGO_EQUIVALENTE, DESCRIPCION
 --
 --------------------------------------------------------------------------------
@@ -69,6 +69,17 @@
 -- vuelve garantia esta al pie, y el DUP_VAL_ON_INDEX ya se traduce al 409.
 --
 --------------------------------------------------------------------------------
+-- NRO_CHASIS
+--
+-- Opcional (acepta NULL) y CORTO: el codigo de modelo que estampa el fabricante
+-- ("NZZ"), no el VIN completo. Se guarda en MAYUSCULAS sin los espacios de los
+-- bordes, como los codigos de las partes, y entra en ?busqueda=. NO es unico:
+-- es el codigo del modelo, y varios vehiculos lo comparten.
+--
+-- En ACTUALIZAR un chasis vacio BORRA: el formulario manda siempre los dos
+-- campos, y con el NVL habitual un chasis cargado por error no se podria quitar.
+--
+--------------------------------------------------------------------------------
 -- FILTRO POR EMPRESA
 --
 -- ID_EMPRESA es NOT NULL en el DDL: filtro directo, sin filas heredadas. Las
@@ -94,7 +105,8 @@ CREATE OR REPLACE PACKAGE PKG_VEHICULOS AS
   --
   -- p_codigo: solo los que llevan ESE repuesto (exacto). "A que vehiculos va
   -- el W-712" se contesta desde aca, sin entrar a cada uno.
-  -- p_busqueda: texto parcial sobre el nombre Y los codigos de sus repuestos.
+  -- p_busqueda: texto parcial sobre el nombre, el nro. de chasis Y los codigos
+  -- de sus repuestos.
   ------------------------------------------------------------------------------
   PROCEDURE LISTAR (
     p_authorization IN  VARCHAR2,
@@ -110,7 +122,8 @@ CREATE OR REPLACE PACKAGE PKG_VEHICULOS AS
   ------------------------------------------------------------------------------
   -- Alta del vehiculo con sus repuestos, en una transaccion.
   --
-  -- Body: { idEmpresa, nombre, partes: [{ codigoEquivalente, descripcion }] }
+  -- Body: { idEmpresa, nombre, nroChasis, partes: [{ codigoEquivalente, descripcion }] }
+  -- `nroChasis` es opcional, pero la clave va siempre ("" si no hay).
   -- `partes` puede venir vacio (`[]`). Cada linea se valida con las reglas de
   -- PKG_VEHICULO_PARTES.GUARDAR_LINEAS —las mismas del alta de a una—, y una
   -- linea invalida o un codigo repetido deshacen el alta entera con un 400 que
@@ -120,17 +133,20 @@ CREATE OR REPLACE PACKAGE PKG_VEHICULOS AS
     p_authorization IN  VARCHAR2,
     p_id_empresa    IN  VARCHAR2,
     p_nombre        IN  VARCHAR2,
+    p_nro_chasis    IN  VARCHAR2,
     p_partes        IN  CLOB,
     p_status_code   OUT NUMBER,
     p_resultado     OUT CLOB
   );
 
-  -- Solo el nombre: los repuestos se editan en /vehiculo-partes.
+  -- Nombre y nro. de chasis (vacio BORRA): los repuestos se editan en
+  -- /vehiculo-partes.
   PROCEDURE ACTUALIZAR (
     p_authorization IN  VARCHAR2,
     p_id            IN  VARCHAR2,
     p_id_empresa    IN  VARCHAR2,
     p_nombre        IN  VARCHAR2,
+    p_nro_chasis    IN  VARCHAR2,
     p_status_code   OUT NUMBER,
     p_resultado     OUT CLOB
   );
@@ -158,6 +174,9 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
 
   -- VEHICULOS.NOMBRE es VARCHAR2(200).
   C_MAX_NOMBRE CONSTANT PLS_INTEGER := 200;
+
+  -- VEHICULOS.NRO_CHASIS es VARCHAR2(100).
+  C_MAX_CHASIS CONSTANT PLS_INTEGER := 100;
 
   ------------------------------------------------------------------------------
   -- Privado: borra el modulo ORDS si existe, reintentando ante un interbloqueo.
@@ -286,6 +305,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
                           AND p.CODIGO_EQUIVALENTE = l_codigo))
        AND (l_busqueda IS NULL
             OR UPPER(v.NOMBRE) LIKE '%' || l_busqueda || '%'
+            OR UPPER(v.NRO_CHASIS) LIKE '%' || l_busqueda || '%'
             OR EXISTS (SELECT 1
                          FROM VEHICULO_PARTES p
                         WHERE p.VEHICULO_ID = v.ID
@@ -301,6 +321,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
                  'id'             VALUE pg.ID,
                  'idEmpresa'      VALUE pg.ID_EMPRESA,
                  'nombre'         VALUE pg.NOMBRE,
+                 'nroChasis'      VALUE pg.NRO_CHASIS,
                  -- Contado sobre la pagina ya recortada, no antes: la
                  -- subconsulta corre por fila, y asi corre veinte veces y no
                  -- una por vehiculo de la empresa.
@@ -312,7 +333,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
                UPPER(pg.NOMBRE) AS orden,
                pg.ID            AS id
           FROM (
-            SELECT v.ID, v.ID_EMPRESA, v.NOMBRE
+            SELECT v.ID, v.ID_EMPRESA, v.NOMBRE, v.NRO_CHASIS
               FROM VEHICULOS v
              WHERE v.ID_EMPRESA = l_empresa
                AND (l_codigo IS NULL
@@ -322,6 +343,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
                                   AND p.CODIGO_EQUIVALENTE = l_codigo))
                AND (l_busqueda IS NULL
                     OR UPPER(v.NOMBRE) LIKE '%' || l_busqueda || '%'
+                    OR UPPER(v.NRO_CHASIS) LIKE '%' || l_busqueda || '%'
                     OR EXISTS (SELECT 1
                                  FROM VEHICULO_PARTES p
                                 WHERE p.VEHICULO_ID = v.ID
@@ -361,6 +383,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
     p_authorization IN  VARCHAR2,
     p_id_empresa    IN  VARCHAR2,
     p_nombre        IN  VARCHAR2,
+    p_nro_chasis    IN  VARCHAR2,
     p_partes        IN  CLOB,
     p_status_code   OUT NUMBER,
     p_resultado     OUT CLOB
@@ -368,6 +391,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
     l_sesion    NUMBER;
     l_empresa   NUMBER;
     l_nombre    VARCHAR2(4000);
+    l_chasis    VARCHAR2(4000);
     l_id        NUMBER;
     l_lineas    NUMBER := 0;
     l_error     VARCHAR2(4000);
@@ -381,6 +405,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
 
     l_empresa := TO_NUMBER(NULLIF(p_id_empresa, ''));
     l_nombre  := NULLIF(TRIM(p_nombre), '');
+    l_chasis  := UPPER(NULLIF(TRIM(p_nro_chasis), ''));
 
     IF l_empresa IS NULL OR l_nombre IS NULL THEN
       p_status_code := 400;
@@ -394,6 +419,12 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
       RETURN;
     END IF;
 
+    IF LENGTH(l_chasis) > C_MAX_CHASIS THEN
+      p_status_code := 400;
+      p_resultado := '{"error":"El nro. de chasis no puede superar los 100 caracteres"}';
+      RETURN;
+    END IF;
+
     IF NOMBRE_REPETIDO(l_empresa, l_nombre) THEN
       p_status_code := 409;
       p_resultado := '{"error":"Ya hay un vehiculo con ese nombre. Agregale los repuestos a ese en vez de crear otro."}';
@@ -403,8 +434,8 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
     -- La FK a EMPRESAS valida que exista; que sea la de la sesion no se puede
     -- comprobar aca porque el token no la lleva —es el mismo criterio del resto
     -- de los ABM por empresa—.
-    INSERT INTO VEHICULOS (ID_EMPRESA, NOMBRE)
-    VALUES (l_empresa, l_nombre)
+    INSERT INTO VEHICULOS (ID_EMPRESA, NOMBRE, NRO_CHASIS)
+    VALUES (l_empresa, l_nombre, l_chasis)
     RETURNING ID INTO l_id;
 
     -- El detalle es opcional: un vehiculo puede nacer sin repuestos y recibirlos
@@ -451,6 +482,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
     p_id            IN  VARCHAR2,
     p_id_empresa    IN  VARCHAR2,
     p_nombre        IN  VARCHAR2,
+    p_nro_chasis    IN  VARCHAR2,
     p_status_code   OUT NUMBER,
     p_resultado     OUT CLOB
   ) IS
@@ -458,6 +490,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
     l_id      NUMBER;
     l_empresa NUMBER;
     l_nombre  VARCHAR2(4000);
+    l_chasis  VARCHAR2(4000);
   BEGIN
     l_sesion := PKG_AUTH.VALIDAR_TOKEN(PKG_AUTH.TOKEN_DE_HEADER(p_authorization));
     IF l_sesion IS NULL THEN
@@ -469,6 +502,8 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
     l_id      := TO_NUMBER(NULLIF(p_id, ''));
     l_empresa := TO_NUMBER(NULLIF(p_id_empresa, ''));
     l_nombre  := NULLIF(TRIM(p_nombre), '');
+    -- Vacio BORRA, a proposito: ver NRO_CHASIS en el encabezado.
+    l_chasis  := UPPER(NULLIF(TRIM(p_nro_chasis), ''));
 
     -- El idEmpresa no es un dato mas a guardar: acota A CUAL fila se aplica el
     -- cambio. Sin el, un PUT con el id de otra empresa la modificaria igual.
@@ -484,6 +519,12 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
       RETURN;
     END IF;
 
+    IF LENGTH(l_chasis) > C_MAX_CHASIS THEN
+      p_status_code := 400;
+      p_resultado := '{"error":"El nro. de chasis no puede superar los 100 caracteres"}';
+      RETURN;
+    END IF;
+
     IF NOMBRE_REPETIDO(l_empresa, l_nombre, l_id) THEN
       p_status_code := 409;
       p_resultado := '{"error":"Ya hay otro vehiculo con ese nombre"}';
@@ -493,7 +534,8 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
     -- ID_EMPRESA no va en el SET: poder cambiarla permitiria mover el vehiculo
     -- a otra empresa desde el endpoint que deberia impedirlo.
     UPDATE VEHICULOS
-       SET NOMBRE = l_nombre
+       SET NOMBRE     = l_nombre,
+           NRO_CHASIS = l_chasis
      WHERE ID         = l_id
        AND ID_EMPRESA = l_empresa;
 
@@ -647,7 +689,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
     ----------------------------------------------------------------------------
     -- POST /vehiculos/crear
     --
-    -- Body: { idEmpresa, nombre, partes: [...] }. Los campos llegan SUELTOS,
+    -- Body: { idEmpresa, nombre, nroChasis, partes: [...] }. Los campos llegan SUELTOS,
     -- no como :body (ese bind es el payload crudo como BLOB). `partes` es un
     -- array: ORDS lo vincula como texto JSON y el paquete lo recibe como CLOB.
     ----------------------------------------------------------------------------
@@ -658,7 +700,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
       p_pattern     => 'crear',
       p_method      => 'POST',
       p_source_type => ORDS.source_type_plsql,
-      p_source      => 'BEGIN PKG_VEHICULOS.INSERTAR(:authorization, :idEmpresa, :nombre, :partes, :status_code, :resultado); END;'
+      p_source      => 'BEGIN PKG_VEHICULOS.INSERTAR(:authorization, :idEmpresa, :nombre, :nroChasis, :partes, :status_code, :resultado); END;'
     );
 
     ORDS.DEFINE_PARAMETER(
@@ -686,7 +728,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_VEHICULOS AS
       p_pattern     => 'actualizar/:id',
       p_method      => 'PUT',
       p_source_type => ORDS.source_type_plsql,
-      p_source      => 'BEGIN PKG_VEHICULOS.ACTUALIZAR(:authorization, :id, :idEmpresa, :nombre, :status_code, :resultado); END;'
+      p_source      => 'BEGIN PKG_VEHICULOS.ACTUALIZAR(:authorization, :id, :idEmpresa, :nombre, :nroChasis, :status_code, :resultado); END;'
     );
 
     ORDS.DEFINE_PARAMETER(

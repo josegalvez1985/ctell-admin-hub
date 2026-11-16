@@ -62,6 +62,8 @@ const MAX_LINEAS_ALTA = 200;
 
 const schema = z.object({
   nombre: z.string().trim().min(1, "Obligatorio").max(200, "Máximo 200 caracteres"),
+  // Opcional. VEHICULOS.NRO_CHASIS es VARCHAR2(100).
+  nroChasis: z.string().trim().max(100, "Máximo 100 caracteres"),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -190,7 +192,7 @@ function VehiculosPage() {
             <Input
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Nombre del vehículo o parte de un código…"
+              placeholder="Nombre, chasis o parte de un código…"
               className="pl-9"
             />
           </div>
@@ -273,9 +275,14 @@ function VehiculosPage() {
             {vehiculos.map((vehiculo) => (
               <li key={vehiculo.id} className="surface-card p-4">
                 <div className="flex items-start justify-between gap-3">
-                  <p className="min-w-0 flex-1 break-words font-semibold text-foreground">
-                    {vehiculo.nombre}
-                  </p>
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words font-semibold text-foreground">{vehiculo.nombre}</p>
+                    {vehiculo.nroChasis && (
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Chasis <span className="font-mono">{vehiculo.nroChasis}</span>
+                      </p>
+                    )}
+                  </div>
                   <CantidadPartes cantidad={vehiculo.cantidadPartes} />
                 </div>
 
@@ -319,6 +326,7 @@ function VehiculosPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Vehículo</TableHead>
+                  <TableHead>Nro. chasis</TableHead>
                   <TableHead>Repuestos</TableHead>
                   <TableHead className="text-right">Acciones</TableHead>
                 </TableRow>
@@ -328,6 +336,9 @@ function VehiculosPage() {
                   <TableRow key={vehiculo.id}>
                     <TableCell className="whitespace-normal break-words font-medium text-foreground">
                       {vehiculo.nombre}
+                    </TableCell>
+                    <TableCell className="font-mono text-sm">
+                      {vehiculo.nroChasis ?? <span className="text-muted-foreground">—</span>}
                     </TableCell>
                     <TableCell>
                       <CantidadPartes cantidad={vehiculo.cantidadPartes} />
@@ -534,13 +545,13 @@ function VehiculoDialog({
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { nombre: "" },
+    defaultValues: { nombre: "", nroChasis: "" },
   });
 
   // Se rellena al abrir: el diálogo se monta una vez y se reusa.
   useEffect(() => {
     if (!abierto) return;
-    form.reset({ nombre: vehiculo?.nombre ?? "" });
+    form.reset({ nombre: vehiculo?.nombre ?? "", nroChasis: vehiculo?.nroChasis ?? "" });
     setLineas([]);
   }, [abierto, vehiculo, form]);
 
@@ -567,11 +578,21 @@ function VehiculoDialog({
     mutationFn: (valores: FormValues) =>
       vehiculo
         ? api.vehiculos
-            .actualizar(vehiculo.id, { idEmpresa, nombre: valores.nombre })
+            // nroChasis va siempre: vacío BORRA el que había.
+            .actualizar(vehiculo.id, {
+              idEmpresa,
+              nombre: valores.nombre,
+              nroChasis: valores.nroChasis,
+            })
             .then(() => null)
-        : // `partes` va siempre, aunque sea []: una clave omitida deja el bind
-          // de ORDS sin definir.
-          api.vehiculos.crear({ idEmpresa, nombre: valores.nombre, partes }),
+        : // `partes` y `nroChasis` van siempre, aunque sean [] y "": una clave
+          // omitida deja el bind de ORDS sin definir.
+          api.vehiculos.crear({
+            idEmpresa,
+            nombre: valores.nombre,
+            nroChasis: valores.nroChasis,
+            partes,
+          }),
     onSuccess: (r, valores) => {
       queryClient.invalidateQueries({ queryKey: ["vehiculos"] });
       queryClient.invalidateQueries({ queryKey: ["vehiculos-selector"] });
@@ -589,7 +610,13 @@ function VehiculoDialog({
       onCerrar();
       // Se abren sus repuestos: el paso siguiente es revisar con qué artículos
       // coincidió cada código, o seguir cargando.
-      onCreado({ id: r.id, idEmpresa, nombre: valores.nombre.trim(), cantidadPartes: r.partes });
+      onCreado({
+        id: r.id,
+        idEmpresa,
+        nombre: valores.nombre.trim(),
+        nroChasis: valores.nroChasis.trim().toUpperCase() || null,
+        cantidadPartes: r.partes,
+      });
     },
     // El 409 de nombre repetido y el 400 de una línea llegan con su mensaje.
     onError: (e) => toast.error(MENSAJE_ERROR(e, "No se pudo guardar")),
@@ -602,8 +629,8 @@ function VehiculoDialog({
           <DialogTitle>{editando ? "Editar vehículo" : "Nuevo vehículo"}</DialogTitle>
           <DialogDescription>
             {editando
-              ? "Sólo el nombre. Los repuestos se corrigen desde el botón de repuestos de la fila."
-              : "El nombre y, si querés, sus repuestos. También se pueden cargar después."}
+              ? "Nombre y chasis. Los repuestos se corrigen desde el botón de repuestos de la fila."
+              : "El nombre, el chasis y, si querés, sus repuestos. También se pueden cargar después."}
           </DialogDescription>
         </DialogHeader>
 
@@ -622,6 +649,21 @@ function VehiculoDialog({
                     <FormLabel>Nombre</FormLabel>
                     <FormControl>
                       <Input autoFocus placeholder="Toyota Hilux 2.8 2016" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="nroChasis"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Nro. de chasis (opcional)</FormLabel>
+                    <FormControl>
+                      {/* Se guarda en mayúsculas: se muestra así mientras se escribe. */}
+                      <Input placeholder="NZZ" className="font-mono uppercase" {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

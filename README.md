@@ -147,7 +147,7 @@ db/                      Backend: un archivo SQL por tabla
 ├── vehiculo-partes.sql  Repuestos de cada vehículo (código + descripción), y en
 │                        qué vehículos va un código. Va ANTES que vehiculos.sql
 ├── vehiculos.sql        La cabecera: el alta lleva sus repuestos en una
-│                        transacción; la edición, sólo el nombre
+│                        transacción; la edición, nombre y chasis
 └── dashboard.sql        PKG_DASHBOARD: los indicadores de la home, en 1 consulta
 
 (La lista no está completa: el módulo educativo —instituciones.sql,
@@ -665,7 +665,7 @@ diferencia de un inventario. Si se puede derivar, se deriva.
 
 Un vehículo puede llevar cientos de repuestos, y con ese volumen dos piezas del
 patrón de facturas dejan de servir —por el techo de 4000 bytes del bind de ORDS—:
-**`ACTUALIZAR` no reemplaza el detalle** (cambia sólo el nombre; las líneas se
+**`ACTUALIZAR` no reemplaza el detalle** (cambia sólo la cabecera: nombre y chasis; las líneas se
 editan de a una en `/vehiculo-partes`) y **no hay `OBTENER` con el detalle
 anidado** (se lista paginado con `?idVehiculo=`). Lo que sí se conserva es el
 alta en una transacción: la cabecera llega con sus líneas.
