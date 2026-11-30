@@ -86,6 +86,22 @@ BEGIN
     DBMS_OUTPUT.PUT_LINE('[OK]   Tabla CTELL_BACKUP_TAREA creada.');
   END IF;
 
+  -- La casilla de CADA corrida: una copia pedida desde Configuración puede ir a otra
+  -- casilla que la guardada, y los tramos siguientes la leen de acá (entre un job y
+  -- otro no sobrevive nada en memoria). Agregada después: se suma si falta.
+  DECLARE
+    l_c PLS_INTEGER;
+  BEGIN
+    SELECT COUNT(*) INTO l_c FROM USER_TAB_COLUMNS
+     WHERE TABLE_NAME = 'CTELL_BACKUP_LOG' AND COLUMN_NAME = 'DESTINO';
+    IF l_c = 0 THEN
+      EXECUTE IMMEDIATE 'ALTER TABLE CTELL_BACKUP_LOG ADD (DESTINO VARCHAR2(400))';
+      DBMS_OUTPUT.PUT_LINE('[OK]   Columna CTELL_BACKUP_LOG.DESTINO agregada.');
+    ELSE
+      DBMS_OUTPUT.PUT_LINE('[SKIP] La columna CTELL_BACKUP_LOG.DESTINO ya existia.');
+    END IF;
+  END;
+
   -- Dinámico: al compilar este bloque la tabla todavía puede no existir.
   EXECUTE IMMEDIATE q'~
     MERGE INTO CTELL_BACKUP_CONFIG t

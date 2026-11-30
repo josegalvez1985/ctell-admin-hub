@@ -2149,6 +2149,35 @@ function notificarSesionCerrada(motivo: MotivoCierre) {
   for (const oyente of oyentesSesion) oyente(motivo);
 }
 
+/**
+ * Una corrida del backup (CTELL_BACKUP_LOG). Fechas en hora de Paraguay, ISO sin
+ * zona. Sin el detalle: no entra en el bind de ORDS, llega en el correo de resumen.
+ */
+export interface CorridaBackup {
+  id: number;
+  inicio: string;
+  fin: string | null;
+  /** EN CURSO, OK, CON ERRORES, ERROR o INTERRUMPIDA. */
+  estado: string;
+  enviado: "S" | "N" | null;
+  destino: string | null;
+  partes: number | null;
+  errores: number | null;
+  paso: string | null;
+}
+
+/** GET /backup/estado — sólo administradores. */
+export interface EstadoBackup {
+  jobExiste: "S" | "N";
+  jobActivo: "S" | "N";
+  proximaCorrida: string | null;
+  /** La casilla guardada con fijar_destino: la de la copia de las 03:00. */
+  destino: string | null;
+  /** Hay un job de la copia corriendo o por arrancar. */
+  corriendo: "S" | "N";
+  corridas: CorridaBackup[];
+}
+
 /** Error con el status HTTP, para distinguir 401 de un fallo real. */
 export class ApiError extends Error {
   constructor(
@@ -2909,6 +2938,25 @@ export const api = {
      */
     eliminar: (id: number) =>
       request<{ ok: boolean }>(`/paginas/eliminar/${id}`, { method: "DELETE" }),
+  },
+
+  /** Backup por correo (db/backup-panel.sql). Los tres exigen administrador. */
+  backup: {
+    estado: () => request<EstadoBackup>("/backup/estado"),
+
+    /** Una copia ahora, a ESA casilla. No cambia la guardada. 409 si ya hay una en curso. */
+    lanzar: (correo: string) =>
+      request<{ ok: boolean }>("/backup/lanzar", {
+        method: "POST",
+        body: JSON.stringify({ correo }),
+      }),
+
+    /** Prende o apaga la copia diaria de las 03:00. */
+    activarJob: (activo: "S" | "N") =>
+      request<{ ok: boolean }>("/backup/job", {
+        method: "PUT",
+        body: JSON.stringify({ activo }),
+      }),
   },
 
   usuarioPaginas: {

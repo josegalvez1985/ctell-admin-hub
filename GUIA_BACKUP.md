@@ -1,8 +1,9 @@
 # Guía: backup por correo de Ctell
 
 Genera todos los días una copia del esquema de Ctell en scripts SQL comprimidos (estructura, endpoints,
-datos y archivos) y la manda por correo. El código está en [db/backup-ddl.sql](db/backup-ddl.sql) y
-[db/backup.sql](db/backup.sql).
+datos y archivos) y la manda por correo. El código está en [db/backup-ddl.sql](db/backup-ddl.sql),
+[db/backup.sql](db/backup.sql) y [db/backup-panel.sql](db/backup-panel.sql) (los endpoints de
+**Configuración → Backup**: prender o apagar la copia diaria y pedir una copia ahora a otra casilla).
 
 > **Estado al 06/11/2026: todavía no está probado.** El código no se compiló ni se ejecutó en Oracle.
 > Tampoco están probados el envío de adjuntos, la exportación de ORDS ni una restauración. Hacer las
@@ -88,11 +89,14 @@ SELECT ROUND(SUM(bytes) / 1048576, 1) AS mb FROM user_segments;
 Frenar `npm run dev` y ejecutar en SQL Workshop → SQL Scripts, en este orden. `auth.sql` ya tiene que
 estar ejecutado.
 
-1. `db/backup-ddl.sql`, una sola vez. Crea las tablas.
+1. `db/backup-ddl.sql`. Crea las tablas y, si falta, la columna `CTELL_BACKUP_LOG.DESTINO`. Si ya estaba
+   instalado de antes, **volver a ejecutarlo**: sin esa columna `db/backup.sql` compila `INVALID`.
 2. `db/backup.sql`, completo. Se puede volver a ejecutar.
-3. `db/asistente.sql`, para que las tablas `CTELL_BACKUP_*` queden privadas para la IA.
-4. Revisar la salida de `db/backup.sql`: el paquete tiene que estar `VALID` y `USER_ERRORS` sin filas.
-5. Cargar la casilla. **No escribirla en el archivo, porque se sube al repositorio:**
+3. `db/backup-panel.sql`: publica `/backup/` para la pantalla de Configuración.
+4. `db/asistente.sql`, para que las tablas `CTELL_BACKUP_*` queden privadas para la IA.
+5. Revisar la salida de `db/backup.sql` y de `db/backup-panel.sql`: los dos paquetes tienen que estar
+   `VALID` y `USER_ERRORS` sin filas.
+6. Cargar la casilla. **No escribirla en el archivo, porque se sube al repositorio:**
    ```sql
    BEGIN PKG_BACKUP_CTELL.fijar_destino('la casilla'); END;
    ```
@@ -100,9 +104,9 @@ estar ejecutado.
 El remitente queda vacío a propósito: lo resuelve APEX, porque el free tier solo acepta como origen la
 casilla del dueño del workspace (ver `db/auth.sql`).
 
-El script deja el job encendido y arranca a las 03:00 siguientes (si se instala entre medianoche y las
-03:00, a las de la madrugada siguiente). Hay que terminar las pruebas de la sección 4 antes de esa hora o
-dejarlo apagado mientras tanto:
+La primera instalación deja el job encendido y arranca a las 03:00 siguientes (si se instala entre
+medianoche y las 03:00, a las de la madrugada siguiente). Hay que terminar las pruebas de la sección 4
+antes de esa hora o dejarlo apagado mientras tanto, desde **Configuración → Backup** o a mano:
 
 ```sql
 BEGIN DBMS_SCHEDULER.DISABLE('JOB_BACKUP_CTELL'); END;
@@ -110,7 +114,8 @@ BEGIN DBMS_SCHEDULER.DISABLE('JOB_BACKUP_CTELL'); END;
 BEGIN DBMS_SCHEDULER.ENABLE('JOB_BACKUP_CTELL'); END;
 ```
 
-Volver a ejecutar `db/backup.sql` crea el job de nuevo y lo deja encendido.
+**Volver a ejecutar `db/backup.sql` respeta el estado del job:** si estaba apagado, lo crea apagado.
+Antes lo volvía a prender sin que nadie lo notara.
 
 ## 4. Probar la corrida
 
@@ -208,6 +213,26 @@ también los endpoints hace falta una base con APEX y ORDS.
    los orígenes permitidos de cada módulo.
 
 ## 7. Operación
+
+**Desde la pantalla: Configuración → Backup** (sólo administradores). Usa los tres endpoints de
+[db/backup-panel.sql](db/backup-panel.sql), y cada uno responde 403 a quien no sea administrador:
+
+| Endpoint | Qué hace |
+|---|---|
+| `GET /backup/estado` | Si la copia diaria está encendida y cuándo es la próxima, la casilla guardada, si hay una copia corriendo y las últimas 5 corridas (sin el detalle, que llega en el resumen) |
+| `POST /backup/lanzar` | Body `{ correo }`: una copia ahora, en segundo plano, **a esa casilla**. 409 si ya hay una en curso |
+| `PUT /backup/job` | Body `{ activo: 'S' \| 'N' }`: prende o apaga `JOB_BACKUP_CTELL`. Apagarlo no corta la copia en curso |
+
+- **La casilla de la pantalla es sólo de esa copia.** No reemplaza la guardada con `fijar_destino`, que
+  sigue siendo la de las 03:00: viene precargada y se puede cambiar para mandar una copia puntual a otro
+  lado. Queda en `CTELL_BACKUP_LOG.DESTINO` porque los tramos siguientes corren en otro job y necesitan
+  saber a dónde mandar las partes que faltan.
+- **Es sólo para administradores a propósito:** la copia lleva clientes, precios y correos sin cifrar, y
+  mandarla a una casilla cualquiera es sacar la base entera del sistema.
+- **La casilla se valida estricta** (`casilla_valida`: letras, números y `._%+-`, sin espacios ni
+  comillas) porque `lanzar` la escribe dentro del `job_action` del job que crea.
+- **Un archivo aparte y no dentro de `db/backup.sql`:** reejecutar éste reemplaza el paquete que usa una
+  copia en curso y vuelve a crear el job; `db/backup-panel.sql` no toca ninguna de las dos cosas.
 
 **Configuración**, en `CTELL_BACKUP_CONFIG`, con `UPDATE` + `COMMIT` y sin ejecutar el script:
 

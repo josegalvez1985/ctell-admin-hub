@@ -2,14 +2,17 @@
 -- CTELL · BACKUP — copia del esquema en scripts SQL, por correo
 --
 -- PKG_BACKUP_CTELL. Interno: no publica módulo ORDS ni valida token, como PKG_STOCK.
--- Lo corre el job JOB_BACKUP_CTELL todos los días a las 03:00 de Paraguay.
+-- Lo corre el job JOB_BACKUP_CTELL todos los días a las 03:00 de Paraguay, si está
+-- encendido. Desde Configuración → Backup (db/backup-panel.sql) un administrador lo
+-- prende o lo apaga y pide una copia en el momento, a la casilla que escriba.
 --
 -- Tiene que alcanzar para levantar el sistema en otro lado si se pierde la base o el
 -- proveedor da de baja la cuenta.
 --
--- ORDEN: auth.sql -> backup-ddl.sql (una vez) -> backup.sql -> asistente.sql (lleva las
--- tablas CTELL_BACKUP_* en ES_PRIVADA). Ejecutar completo como dueño del esquema, en SQL
--- Workshop -> SQL Scripts. Idempotente.
+-- ORDEN: auth.sql -> backup-ddl.sql (una vez; otra vez si se le agregó algo, como la
+-- columna DESTINO) -> backup.sql -> backup-panel.sql -> asistente.sql (lleva las tablas
+-- CTELL_BACKUP_* en ES_PRIVADA). Ejecutar completo como dueño del esquema, en SQL
+-- Workshop -> SQL Scripts. Idempotente. Reejecutarlo respeta si el job estaba apagado.
 --
 -- ANTES DE REEJECUTAR ESTE ARCHIVO, detener cualquier copia que esté corriendo (ver
 -- OPERACIÓN): reemplazar el paquete mientras se usa deja el script esperando.
@@ -122,14 +125,20 @@ SET SERVEROUTPUT ON
 CREATE OR REPLACE PACKAGE PKG_BACKUP_CTELL AS
 
   -- Genera la copia. p_enviar FALSE: solo mide, queda en CTELL_BACKUP_LOG.
+  -- p_destino: la casilla de ESTA corrida; sin ella, la guardada con fijar_destino.
   -- Es lo que corre el job.
-  PROCEDURE ejecutar(p_enviar IN BOOLEAN DEFAULT TRUE);
+  PROCEDURE ejecutar(p_enviar IN BOOLEAN DEFAULT TRUE, p_destino IN VARCHAR2 DEFAULT NULL);
 
   -- Uso interno: sigue una corrida en un job nuevo cuando el tramo anterior agotó su CPU.
   PROCEDURE continuar(p_id IN NUMBER);
 
   -- Lo mismo, en segundo plano: una corrida larga no depende de la pantalla abierta.
-  PROCEDURE lanzar(p_enviar IN BOOLEAN DEFAULT TRUE);
+  -- Es lo que llama Configuración (db/backup-panel.sql), con la casilla que se escribió.
+  PROCEDURE lanzar(p_enviar IN BOOLEAN DEFAULT TRUE, p_destino IN VARCHAR2 DEFAULT NULL);
+
+  -- 'S' si la casilla sirve para mandarle una copia. Estricta a propósito: la casilla
+  -- de lanzar viaja escrita dentro del job_action.
+  FUNCTION casilla_valida(p_correo IN VARCHAR2) RETURN VARCHAR2;
 
   -- La casilla que recibe las copias (y, opcional, el remitente).
   PROCEDURE fijar_destino(p_correo IN VARCHAR2, p_remitente IN VARCHAR2 DEFAULT NULL);
@@ -253,6 +262,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_BACKUP_CTELL AS
     -- En variables: una función privada del paquete no se puede usar dentro de SQL.
     l_ahora  DATE := ahora;
     l_enviar CHAR(1) := CASE WHEN p_enviar THEN 'S' ELSE 'N' END;
+    l_dest   VARCHAR2(400) := g_destino;
   BEGIN
     -- Una corrida cuya sesión murió no llega a anotar su final: quedaría EN CURSO para
     -- siempre. Si en realidad sigue viva, al terminar pisa este estado con el suyo.
@@ -263,8 +273,8 @@ CREATE OR REPLACE PACKAGE BODY PKG_BACKUP_CTELL AS
      WHERE corrida IN (SELECT id FROM ctell_backup_log WHERE inicio < l_ahora - 3);
     -- La cuota del esquema son 25 MB: el registro no puede crecer sin techo.
     DELETE FROM ctell_backup_log WHERE inicio < l_ahora - 90;
-    INSERT INTO ctell_backup_log (inicio, estado, enviado)
-    VALUES (l_ahora, 'EN CURSO', l_enviar)
+    INSERT INTO ctell_backup_log (inicio, estado, enviado, destino)
+    VALUES (l_ahora, 'EN CURSO', l_enviar, l_dest)
     RETURNING id INTO l_id;
     COMMIT;
     RETURN l_id;
@@ -1133,7 +1143,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_BACKUP_CTELL AS
   -- LO PÚBLICO
   ------------------------------------------------------------------------------
 
-  PROCEDURE ejecutar(p_enviar IN BOOLEAN DEFAULT TRUE) IS
+  PROCEDURE ejecutar(p_enviar IN BOOLEAN DEFAULT TRUE, p_destino IN VARCHAR2 DEFAULT NULL) IS
   BEGIN
     g_cpu0   := DBMS_UTILITY.GET_CPU_TIME;
     g_enviar := p_enviar;
@@ -1141,6 +1151,9 @@ CREATE OR REPLACE PACKAGE BODY PKG_BACKUP_CTELL AS
     g_b_sql := 0; g_b_zip := 0;
     g_fecha := TO_CHAR(ahora, 'YYYY-MM-DD');
     leer_config;
+    -- La casilla pedida pisa la guardada sólo para esta corrida: queda en el log y los
+    -- tramos siguientes la leen de ahí.
+    g_destino := NVL(TRIM(p_destino), g_destino);
 
     g_log := log_inicio(p_enviar);
     IF p_enviar AND g_destino IS NULL THEN
@@ -1167,17 +1180,22 @@ CREATE OR REPLACE PACKAGE BODY PKG_BACKUP_CTELL AS
   PROCEDURE continuar(p_id IN NUMBER) IS
     l_enviado CHAR(1);
     l_inicio  DATE;
+    l_destino VARCHAR2(400);
   BEGIN
     g_cpu0 := DBMS_UTILITY.GET_CPU_TIME;
     g_log  := p_id;
     SELECT enviado, inicio, NVL(partes, 0), NVL(tablas, 0), NVL(filas, 0),
-           NVL(bytes_script, 0), NVL(bytes_zip, 0), NVL(errores, 0), detalle
-      INTO l_enviado, l_inicio, g_n, g_tablas, g_filas, g_b_sql, g_b_zip, g_errores, g_detalle
+           NVL(bytes_script, 0), NVL(bytes_zip, 0), NVL(errores, 0), detalle, destino
+      INTO l_enviado, l_inicio, g_n, g_tablas, g_filas, g_b_sql, g_b_zip, g_errores, g_detalle,
+           l_destino
       FROM ctell_backup_log
      WHERE id = p_id;
     g_enviar := l_enviado = 'S';
     g_fecha  := TO_CHAR(l_inicio, 'YYYY-MM-DD');
     leer_config;
+    -- La de la corrida, no la guardada: si se pidió a otra casilla, las partes que
+    -- faltan van al mismo lugar que las primeras.
+    g_destino := NVL(l_destino, g_destino);
     tramo;
   EXCEPTION
     WHEN OTHERS THEN
@@ -1189,9 +1207,24 @@ CREATE OR REPLACE PACKAGE BODY PKG_BACKUP_CTELL AS
       END;
   END continuar;
 
-  PROCEDURE lanzar(p_enviar IN BOOLEAN DEFAULT TRUE) IS
-    l_corriendo PLS_INTEGER;
+  FUNCTION casilla_valida(p_correo IN VARCHAR2) RETURN VARCHAR2 IS
   BEGIN
+    RETURN CASE
+             WHEN LENGTH(TRIM(p_correo)) <= 254
+              AND REGEXP_LIKE(TRIM(p_correo), '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$')
+             THEN 'S' ELSE 'N'
+           END;
+  END casilla_valida;
+
+  PROCEDURE lanzar(p_enviar IN BOOLEAN DEFAULT TRUE, p_destino IN VARCHAR2 DEFAULT NULL) IS
+    l_corriendo PLS_INTEGER;
+    l_destino   VARCHAR2(400) := TRIM(p_destino);
+  BEGIN
+    -- La casilla termina escrita dentro del job_action: sin comillas ni espacios posibles
+    -- (casilla_valida) y además entre comillas con ENQUOTE_LITERAL.
+    IF l_destino IS NOT NULL AND casilla_valida(l_destino) = 'N' THEN
+      RAISE_APPLICATION_ERROR(-20003, 'Esa casilla no parece válida.');
+    END IF;
     SELECT COUNT(*) INTO l_corriendo FROM user_scheduler_jobs
      WHERE state IN ('SCHEDULED', 'RUNNING')
        AND (job_name LIKE 'BACKUP_MANUAL%' OR job_name LIKE 'BACKUP_TRAMO%')
@@ -1204,6 +1237,8 @@ CREATE OR REPLACE PACKAGE BODY PKG_BACKUP_CTELL AS
       job_type   => 'PLSQL_BLOCK',
       job_action => 'BEGIN PKG_BACKUP_CTELL.ejecutar(p_enviar => '
                     || CASE WHEN p_enviar THEN 'TRUE' ELSE 'FALSE' END
+                    || CASE WHEN l_destino IS NOT NULL
+                            THEN ', p_destino => ' || DBMS_ASSERT.ENQUOTE_LITERAL(l_destino) END
                     || '); END;',
       start_date => SYSTIMESTAMP,
       enabled    => TRUE,
@@ -1267,7 +1302,18 @@ END PKG_BACKUP_CTELL;
 -- El job de la madrugada. La hora se calcula en la zona de start_date, no en la del servidor.
 -- Arranca MAÑANA: con el start_date en una hora que ya pasó, Oracle puede largarlo apenas se
 -- crea, y reejecutar este archivo a media tarde no tiene que disparar una copia con sus correos.
+--
+-- RESPETA SI ESTABA APAGADO. Se prende y se apaga desde Configuración (db/backup-panel.sql):
+-- antes, reejecutar este archivo lo volvía a prender sin que nadie lo notara. Sólo la
+-- primera instalación lo crea encendido.
+DECLARE
+  l_encendido VARCHAR2(5) := 'TRUE';
 BEGIN
+  BEGIN
+    SELECT enabled INTO l_encendido FROM user_scheduler_jobs WHERE job_name = 'JOB_BACKUP_CTELL';
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN NULL;
+  END;
   BEGIN
     DBMS_SCHEDULER.DROP_JOB('JOB_BACKUP_CTELL', force => TRUE);
   EXCEPTION
@@ -1280,7 +1326,7 @@ BEGIN
     start_date      => TO_TIMESTAMP_TZ(TO_CHAR((SYSTIMESTAMP AT TIME ZONE '-03:00') + INTERVAL '1' DAY, 'YYYY-MM-DD')
                                        || ' 03:00:00 -03:00', 'YYYY-MM-DD HH24:MI:SS TZH:TZM'),
     repeat_interval => 'FREQ=DAILY;BYHOUR=3;BYMINUTE=0;BYSECOND=0',
-    enabled         => TRUE,
+    enabled         => l_encendido = 'TRUE',
     auto_drop       => FALSE,
     comments        => 'Backup completo por correo. Ver db/backup.sql');
 END;

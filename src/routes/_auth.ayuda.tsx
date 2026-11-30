@@ -1362,6 +1362,44 @@ const MODULOS: Modulo[] = [
         ),
       },
       {
+        nombre: "Backup",
+        entrada: "D",
+        ruta: null,
+        resumen: "La copia diaria por correo, y una copia ahora a la casilla que elijas.",
+        buscable: "backup copia respaldo seguridad correo casilla job diaria restaurar",
+        ficha: (
+          <>
+            <Aviso titulo="Se abre desde Configuración">
+              En Analista de sistemas. Sólo lo ven los administradores.
+            </Aviso>
+            <P>Una copia completa de la base, en archivos comprimidos, que llega por correo.</P>
+            <Lista>
+              <li>
+                <strong>Copia diaria a las 03:00:</strong> el interruptor la prende o la apaga. Al
+                lado dice cuándo es la próxima y a qué casilla va.
+              </li>
+              <li>
+                <strong>Hacer una copia ahora:</strong> escribí la casilla y tocá Enviar copia.
+                Viene precargada con la de la copia diaria; cambiarla{" "}
+                <strong>manda sólo esta copia</strong> a otro lado, no cambia la de todas las
+                noches.
+              </li>
+              <li>
+                <strong>Últimas copias:</strong> las cinco últimas, con su estado.
+              </li>
+            </Lista>
+            <P>
+              La copia tarda unos minutos y corre sola: podés cerrar la ventana.{" "}
+              <strong>Termina cuando llega el correo de resumen</strong>; si dice CON ERRORES, la
+              copia no está completa. Mientras haya una en curso no se puede pedir otra.
+            </P>
+            <Aviso titulo="La copia lleva clientes, precios y correos sin cifrar">
+              Mandala sólo a una casilla de confianza, tuya o del responsable del sistema.
+            </Aviso>
+          </>
+        ),
+      },
+      {
         nombre: "Notificaciones",
         entrada: "O",
         ruta: "/notificaciones",

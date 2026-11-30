@@ -38,6 +38,7 @@ ctell-admin-hub/
 │   ├── vehiculos.sql         PKG_VEHICULOS: la cabecera; el alta lleva sus repuestos
 │   ├── backup-ddl.sql        CTELL_BACKUP_*: control del backup (se corre una vez)
 │   ├── backup.sql            PKG_BACKUP_CTELL: copia del esquema por correo cada madrugada (interno, sin ORDS)
+│   ├── backup-panel.sql      PKG_BACKUP_PANEL: /backup/ para Configuración → Backup (sólo admin). Va después de backup.sql
 │   └── [table].sql           Cada tabla nueva va aquí
 ├── src/
 │   ├── routes/               Rutas por archivo (TanStack Router)
@@ -334,7 +335,8 @@ El esquema tiene **25 MB de cuota compartida** y los BLOB ya la llenaron una vez
 
 Todas las madrugadas (`JOB_BACKUP_CTELL`, 03:00 de Paraguay) genera el esquema en scripts SQL comprimidos y los manda por correo: estructura, módulos ORDS, datos y archivos, numerados en el orden de restauración. Cada corrida termina con un correo de **resumen**: si no llegó, no terminó; si dice `CON ERRORES`, la copia no está completa. **La puesta en marcha, cómo comprobar la copia y cómo restaurar están en [GUIA_BACKUP.md](GUIA_BACKUP.md)**, y resumidos en el encabezado de `db/backup.sql`. Una copia sin restaurar no está probada.
 
-- **Orden:** `auth.sql` → `backup-ddl.sql` (una vez) → `backup.sql` → `asistente.sql`. Es interno, como `PKG_STOCK`. La casilla se carga con `fijar_destino`: no va en el repo.
+- **Orden:** `auth.sql` → `backup-ddl.sql` (y otra vez cuando suma algo, como `CTELL_BACKUP_LOG.DESTINO`) → `backup.sql` → `backup-panel.sql` → `asistente.sql`. `PKG_BACKUP_CTELL` es interno, como `PKG_STOCK`. La casilla se carga con `fijar_destino`: no va en el repo.
+- **Configuración → Backup** (`BackupDialog`, sólo administradores) usa `/backup/estado`, `/backup/lanzar` y `/backup/job` de `db/backup-panel.sql`, todos con `VALIDAR_TOKEN_ADMIN`: prende o apaga `JOB_BACKUP_CTELL` y pide una copia ahora. **La casilla que se escribe es sólo de esa copia**: va en `CTELL_BACKUP_LOG.DESTINO`, que los tramos siguientes leen, y no reemplaza la guardada. Se valida estricta (`casilla_valida`) porque `lanzar` la escribe dentro del `job_action`. El panel va en un archivo aparte para que reejecutarlo no reemplace el paquete en uso ni recree el job; y **reejecutar `backup.sql` respeta si el job estaba apagado**.
 - **Corre en tramos** porque `CPU_PER_CALL` corta un job entero (`ORA-02393`), y lo que falta queda en `CTELL_BACKUP_TAREA`. Por eso **no es una foto única**: una venta cargada durante la copia puede quedar sin su detalle.
 - **Una tabla nueva con secretos va en dos listas:** `c_sin_datos` de `db/backup.sql` y `ES_PRIVADA` de `db/asistente.sql`. El filtro de columnas no la salva si el secreto vive en una columna genérica: en `IA_CONFIG` y `CLOUDINARY_CONFIG` se llama `VALOR`.
 - **`CONTRASENA_HASH` y `SALT` no viajan**, pero son `NOT NULL`: el `INSERT` lleva un valor que no coincide con ningún hash. Tras restaurar nadie entra hasta pedir su clave por `/auth/recuperar`, así que la base nueva necesita `APEX_MAIL` funcionando.
@@ -752,3 +754,43 @@ Las tres están explicadas con ejemplos en [GUIA-IMPLEMENTACION.md](docs/GUIA-IM
     escrito como opcional en `db/` y la `queryKey` sin empresa en el frontend.
     Las dos últimas son la misma fuga vista de los dos lados. Correlo antes de
     ejecutar nada en APEX.
+
+## Agentes, skills y consumo
+
+La sesión principal es el **coordinador** y resuelve directo casi todo. Los
+agentes están en `.claude/agents/` y las skills en `.claude/skills/`; si una
+regla cambia, se sincroniza con la skill `registrar-decision`.
+
+### Política de optimización de consumo
+
+- Priorizar la ejecución directa para tareas simples.
+- Delegar únicamente tareas que requieran especialización, contexto
+  independiente o trabajo paralelo.
+- Evitar agentes duplicados: nunca dos agentes investigando lo mismo.
+- Utilizar modelos económicos para tareas rutinarias.
+- Reservar modelos avanzados (Opus) para decisiones complejas y auditorías
+  importantes.
+- No cargar skills innecesarias.
+- Solicitar resúmenes concisos de los subagentes: hallazgos y archivo:línea, no
+  copias de los archivos analizados.
+- No repetir análisis ya realizados.
+
+### Equipo y modelo
+
+| Agente               | Modelo | Cuándo                                                   |
+| -------------------- | ------ | -------------------------------------------------------- |
+| `Plan` (integrado)   | Opus   | Arquitectura de un cambio grande, antes de implementar   |
+| `security-engineer`  | Opus   | Auditoría de login, empresa, asistente, Cloudinary       |
+| `code-reviewer`      | Sonnet | Revisión independiente de un cambio grande               |
+| `backend-developer`  | Sonnet | `db/*.sql` nuevo o con lógica no trivial                 |
+| `frontend-developer` | Sonnet | Pantalla nueva o cambio amplio en `src/`                 |
+| `database-architect` | Sonnet | Tabla, columna, constraint o índice nuevo                |
+| `api-specialist`     | Sonnet | Contrato que cambia y ya usa el front publicado          |
+| `ux-ui-designer`     | Sonnet | Pantalla que no encaja en un patrón existente            |
+| `devops-engineer`    | Sonnet | Workflows, build, dominio, CORS                          |
+| `qa-engineer`        | Haiku  | Correr validaciones y armar el plan de prueba manual     |
+| `technical-writer`   | Haiku  | Documentar lo ya implementado y verificado               |
+
+Skills del repo: `analisis-requisitos`, `modulo-nuevo`, `backend-ords`,
+`frontend-sitio`, `validar-cambios`, `diagnosticar-error`, `documentar-cambios`,
+`registrar-decision`, `seguridad-app`, `deploy-web`.

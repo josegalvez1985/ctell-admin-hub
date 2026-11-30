@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
   Check,
+  DatabaseBackup,
   FileText,
   KeyRound,
   LayoutGrid,
@@ -13,6 +14,7 @@ import {
 import { useState } from "react";
 
 import { AppLayout } from "@/components/ctell/AppLayout";
+import { BackupDialog } from "@/components/ctell/BackupDialog";
 import { CambiarPasswordDialog } from "@/components/ctell/CambiarPasswordDialog";
 import { COLOR_THEMES } from "@/components/ctell/color-themes";
 import { ModulosDialog } from "@/components/ctell/ModulosDialog";
@@ -56,10 +58,10 @@ const themeOptions: { value: Theme; label: string; description: string; icon: ty
 ];
 
 /**
- * Las cuatro herramientas de administración, repartidas en los dos oficios que
+ * Las herramientas de administración, repartidas en los dos oficios que
  * las usan.
  *
- * NO SON DOS PERMISOS SINO DOS TAREAS. Las cuatro siguen exigiendo `esAdmin` —el
+ * NO SON DOS PERMISOS SINO DOS TAREAS. Todas siguen exigiendo `esAdmin` —el
  * backend responde 403 a quien no lo sea— y el bloque entero sigue apareciendo
  * sólo para administradores. La división es de organización.
  *
@@ -108,6 +110,12 @@ const GRUPOS_ADMIN = [
         descripcion: "Las páginas que hay dentro de cada módulo.",
         icono: FileText,
       },
+      {
+        id: "backup",
+        titulo: "Backup",
+        descripcion: "La copia diaria por correo, y una copia ahora a la casilla que elijas.",
+        icono: DatabaseBackup,
+      },
     ],
   },
 ] as const;
@@ -120,6 +128,7 @@ function ConfiguracionPage() {
   const [modulosAbierto, setModulosAbierto] = useState(false);
   const [paginasAbierto, setPaginasAbierto] = useState(false);
   const [permisosAbierto, setPermisosAbierto] = useState(false);
+  const [backupAbierto, setBackupAbierto] = useState(false);
   const [passwordAbierto, setPasswordAbierto] = useState(false);
 
   /**
@@ -127,7 +136,7 @@ function ConfiguracionPage() {
    *
    * El array es una constante de módulo —no puede referirse a los setters— así
    * que el vínculo se hace acá, por id. El tipo `Record<ItemAdminId, …>` obliga
-   * a que estén los cuatro: agregar un item al array sin su setter no compila,
+   * a que estén todos: agregar un item al array sin su setter no compila,
    * en vez de dibujar un botón que no hace nada.
    */
   const abrirAdmin: Record<ItemAdminId, (abierto: boolean) => void> = {
@@ -135,6 +144,7 @@ function ConfiguracionPage() {
     permisos: setPermisosAbierto,
     modulos: setModulosAbierto,
     paginas: setPaginasAbierto,
+    backup: setBackupAbierto,
   };
 
   /**
@@ -209,7 +219,7 @@ function ConfiguracionPage() {
                   Cuentas, estructura del menú y permisos de acceso.
                 </CardDescription>
               </CardHeader>
-              {/* Los cuatro botones salen de GRUPOS_ADMIN en vez de estar
+              {/* Los botones salen de GRUPOS_ADMIN en vez de estar
                   escritos uno por uno: eran el mismo bloque repetido cuatro
                   veces, y con la división en grupos habría que haberlo repetido
                   igual dentro de cada uno. */}
@@ -257,13 +267,14 @@ function ConfiguracionPage() {
             </Card>
 
             {/* Dentro del mismo bloque que la tarjeta: sin los botones no hay
-                forma de abrirlos, y montarlos igual dejaría en el árbol cuatro
+                forma de abrirlos, y montarlos igual dejaría en el árbol
                 componentes que consultan endpoints que ese usuario no puede
                 llamar. */}
             <UsuariosDialog open={usuariosAbierto} onOpenChange={setUsuariosAbierto} />
             <ModulosDialog open={modulosAbierto} onOpenChange={setModulosAbierto} />
             <PaginasDialog open={paginasAbierto} onOpenChange={setPaginasAbierto} />
             <PermisosDialog open={permisosAbierto} onOpenChange={setPermisosAbierto} />
+            <BackupDialog open={backupAbierto} onOpenChange={setBackupAbierto} />
           </>
         )}
 

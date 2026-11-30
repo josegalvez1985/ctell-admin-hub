@@ -973,7 +973,7 @@ valor está vacío. Una clave omitida deja el bind sin definir en vez de en NULL
 
 ### Orden de ejecución
 
-Hay **siete dependencias reales**; el resto del orden es indistinto.
+Hay **ocho dependencias reales**; el resto del orden es indistinto.
 
 Todas siguen la misma regla: **un paquete que consulta una tabla necesita que esa
 tabla exista al compilarse**, o queda `INVALID`. No alcanza con que el otro
@@ -1039,6 +1039,12 @@ archivo se ejecute después.
    `PKG_VEHICULOS` compila `INVALID` con `PLS-00201`. Después, reejecutar
    `asistente.sql`: sus instrucciones llevan la regla de empresa de los
    repuestos (la del vehículo, no la columna propia).
+8. **`backup-ddl.sql` → `backup.sql` → `backup-panel.sql`**: el panel
+   (Configuración → Backup) llama a `PKG_BACKUP_CTELL`, y éste lee la columna
+   `CTELL_BACKUP_LOG.DESTINO` que agrega el DDL; en cualquier otro orden alguno
+   compila `INVALID`. `backup-ddl.sql` se vuelve a correr cuando suma algo —es
+   idempotente—, y reejecutar `backup.sql` **respeta si la copia diaria estaba
+   apagada**. Puesta en marcha y operación: [GUIA_BACKUP.md](GUIA_BACKUP.md).
 
 ```
 1.  db/auth.sql                  13. db/monedas.sql
@@ -1094,6 +1100,15 @@ tablas**: el DDL se administra aparte.
 | `GET`  | `/auth/me`               | token | `id`, `usuario`, `nombreApellido`, `correo`, `activo`, `esAdmin` |
 | `POST` | `/auth/recuperar`        | —     | mensaje neutro (siempre 200) + clave provisoria por mail         |
 | `POST` | `/auth/cambiar-password` | token | `{ ok: true }` + revoca **todas** las sesiones                   |
+
+**Backup — `/backup`** (sólo administradores, 403 al resto; ver
+[GUIA_BACKUP.md](GUIA_BACKUP.md#7-operación)):
+
+| Método | Ruta              | Qué hace                                                                 |
+| ------ | ----------------- | ------------------------------------------------------------------------ |
+| `GET`  | `/backup/estado`  | Copia diaria (encendida, próxima), casilla guardada, si corre, últimas 5 |
+| `POST` | `/backup/lanzar`  | Body `{ correo }`: copia ahora a **esa** casilla. 409 si ya hay una      |
+| `PUT`  | `/backup/job`     | Body `{ activo: 'S' \| 'N' }`: prende o apaga la copia de las 03:00      |
 
 El token se envía como `Authorization: Bearer <token>` y vence a las 8 horas.
 El header se parsea con `PKG_AUTH.TOKEN_DE_HEADER`, que acepta el prefijo en
@@ -1635,6 +1650,15 @@ Antes de escribir código nuevo, leé la
 [Guía de implementación](docs/GUIA-IMPLEMENTACION.md): explica cómo agregar una
 tabla nueva de punta a punta — paquete PL/SQL, endpoints ORDS, cliente HTTP,
 página y formulario — siguiendo los patrones del proyecto.
+
+> **Claude Code: agentes y skills del repo.** `.claude/agents/` tiene diez
+> especialistas (backend, frontend, base de datos, API, UX/UI, QA, seguridad,
+> revisión, DevOps, documentación) y `.claude/skills/` los procesos de la casa
+> (`modulo-nuevo`, `backend-ords`, `frontend-sitio`, `validar-cambios`,
+> `diagnosticar-error`, …). Repiten reglas de este README y de las guías: si una
+> regla cambia, se actualizan en el mismo cambio. Cuándo delegar y con qué
+> modelo está en la _Política de optimización de consumo_ de
+> [CLAUDE.md](CLAUDE.md): por defecto, la sesión principal resuelve directo.
 
 > **Una pantalla nueva también se documenta.** El
 > [Manual de uso](docs/MANUAL-DE-USO.md) tiene una ficha por pantalla, ordenada

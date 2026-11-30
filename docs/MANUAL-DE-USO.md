@@ -901,6 +901,27 @@ lo que arma su menú: una página sin permiso no aparece.
 > **Dashboard, Ayuda y Configuración no se asignan:** están fijas en el menú de
 > todos.
 
+### Backup
+
+**Se abre desde Configuración**, en Analista de sistemas. Sólo lo ven los
+administradores.
+
+Una copia completa de la base, en archivos comprimidos, que llega por correo.
+
+- **Copia diaria a las 03:00:** el interruptor la prende o la apaga. Al lado
+  dice cuándo es la próxima y a qué casilla va.
+- **Hacer una copia ahora:** escribí la casilla y tocá **Enviar copia**. Viene
+  precargada con la de la copia diaria; cambiarla **manda sólo esta copia** a
+  otro lado, no cambia la de todas las noches.
+- **Últimas copias:** las cinco últimas, con su estado.
+
+La copia tarda unos minutos y corre sola: podés cerrar la ventana. **Termina
+cuando llega el correo de resumen**; si dice _CON ERRORES_, la copia no está
+completa. Mientras haya una en curso no se puede pedir otra.
+
+> **La copia lleva clientes, precios y correos sin cifrar.** Mandala sólo a una
+> casilla de confianza, tuya o del responsable del sistema.
+
 ## Operaciones
 
 _El trabajo de todos los días: lo que se registra a medida que pasa._

@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git ls-files *)",
+      "Bash(npx tsc *)",
+      "Bash(npx eslint *)",
+      "Bash(npm run lint)",
+      "Bash(npm run build)",
+      "Bash(npm run verificar-iconos)",
+      "Bash(npm run verificar-convenciones)",
+      "Bash(gh run list *)",
+      "Bash(gh run view *)",
+      "PowerShell(npx tsc *)",
+      "PowerShell(npx eslint *)",
+      "PowerShell(npm run lint)",
+      "PowerShell(npm run build)",
+      "PowerShell(npm run verificar-iconos)",
+      "PowerShell(npm run verificar-convenciones)",
+      "PowerShell(gh run list *)",
+      "PowerShell(gh run view *)"
+    ],
+    "deny": [
+      "Bash(git push *)",
+      "Bash(git commit *)",
+      "PowerShell(git push *)",
+      "PowerShell(git commit *)"
+    ]
+  }
+}
